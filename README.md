@@ -22,7 +22,7 @@ One release per branch. Always pass `--target`, otherwise the new tag is created
 gh release create 3.0.7 --target release/3.x --title 3.0.7 --generate-notes --notes-start-tag 3.0.6
 ```
 
-The tag prefix picks the job in the app's `.github/workflows/release.yml`, which builds with the right JDK and attaches the jar to the release. The release notes list every PR merged into that branch since the previous tag, so they can differ between branches even when the fix is the same.
+The tag prefix picks the job in the app's `.github/workflows/release.yml`, which builds with the right JDK and attaches the jar to the release. `--notes-start-tag` is the previous release on the same line. The release notes list every PR merged into that branch since then, so they can differ between branches even when the fix is the same.
 
 ### 4. Download the jars
 ```bash
@@ -44,7 +44,7 @@ Atlassian reviews the version before it goes live.
 ### 6. Update the Cloud Migration Assistant ranges (after approval)
 Only for apps with a cloud migration path. Wait until the new versions are approved and public. The commands below are for zsh, the default macOS shell.
 
-Store an Atlassian API token from <https://id.atlassian.com/manage-profile/security/api-tokens> (input is hidden). A `401 "scope does not match"` means the token lacks Marketplace access, so create a new one.
+Store an Atlassian API token from <https://id.atlassian.com/manage-profile/security/api-tokens> (input is hidden). If the API returns `401 "scope does not match"`, the token doesn't have the scopes this API needs: create a new one.
 
 ```bash
 read -s "TOKEN?Atlassian API token: "; echo
@@ -53,15 +53,15 @@ read -s "TOKEN?Atlassian API token: "; echo
 AUTH=$(printf '%s:%s' "you@example.com" "$TOKEN" | base64 | tr -d '\n')
 ```
 
-Set the product ID from the app's README, then read the current ranges:
+Set the product ID (listed in the app's README), then read the current ranges:
 ```bash
-PRODUCT_ID=<product-id-from-the-app-readme>
+PRODUCT_ID=paste-the-product-id-here
 ```
 ```bash
 curl -s "https://api.atlassian.com/marketplace/rest/3/cloud-migration-compatibility/products/$PRODUCT_ID" -H "Authorization: Basic $AUTH" | python3 -m json.tool
 ```
 
-`replace` overwrites the whole list, so send **every** existing range and move each line's `end` to the new version:
+`replace` overwrites the whole list, so send **every** existing range and move each line's `end` to the new version. The ranges below are only an example; build yours from the GET output:
 ```bash
 curl -s -X PATCH "https://api.atlassian.com/marketplace/rest/3/cloud-migration-compatibility/products/$PRODUCT_ID" \
   -H "Authorization: Basic $AUTH" \
