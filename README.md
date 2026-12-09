@@ -68,12 +68,13 @@ Release the app to Atlassian marketplace and bump the required version for serve
 None
 
 ## release
-Combine 4 actions above to perform full release process:
-* verifying release tag 
-* setup environment
-* build and upload jar file to GitHub
-* release to marketplace
-* make change to `pom.xml` file if should bump new version
+Combines `verify-release-tag`, `setup-node` and `build-jar` to:
+* verify the release tag
+* set up the environment
+* build the jar and upload it to the GitHub release
+* commit the `pom.xml` version bump if needed
+
+It does **not** call the `marketplace` action, so uploading to the Marketplace is a manual step. See [Releasing a Data Center app](#releasing-a-data-center-app).
 
 ### Inputs
 |Name|Required|Description|
@@ -88,3 +89,75 @@ Combine 4 actions above to perform full release process:
 
 ### Outputs
 None
+
+## Releasing a Data Center app
+
+End-to-end steps for the Data Center apps that use this action (Tableau for Confluence - Pro, Iframes for Confluence, Just Add+ Markdown, Notification Assistant for Jira). Each app's README lists its release branches, the product version each branch targets, its app key and its Marketplace product ID.
+
+### 1. Get the fix onto every maintained release branch
+Merge to `main` first, then cherry-pick to each release branch that is still maintained. Check which lines customers still use under **Manage app → Active installations** on the Marketplace.
+
+### 2. Bump the version
+Bump `<version>` in `pom.xml` on each branch you will release (for example `3.0.6` → `3.0.7`). `build-jar` sets the version from the tag anyway, but bumping it by hand keeps the branch in sync with the release.
+
+### 3. Create the GitHub releases
+One release per branch. Always pass `--target`, otherwise the new tag is created on the default branch:
+
+```bash
+gh release create 3.0.7 --target release/3.x --title 3.0.7 --generate-notes --notes-start-tag 3.0.6
+```
+
+The tag prefix picks the job in the app's `.github/workflows/release.yml`, which builds with the right JDK and attaches the jar to the release. The release notes list every PR merged into that branch since the previous tag, so they can differ between branches even when the fix is the same.
+
+### 4. Download the jars
+```bash
+gh release download 3.0.7 --pattern '*.jar' --dir ~/Downloads
+```
+
+### 5. Upload to the Marketplace (manual)
+**Manage app → Versions → Create version**, once per jar:
+
+- **Hosting:** Data Center only. Delete the *Server* row if it appears: Atlassian Server products reached end of support on 15 Feb 2024.
+- **Compatibility:** copy it from the previous version *on the same line*. The form pre-fills it from the latest version, which is often a different line.
+- **Build number:** any number not used by another version of the app.
+- **Technical review work item key:** keep the pre-filled `DCHELP-…` key.
+- **Release summary (80 chars) and notes (1000 chars):** the form copies them from the latest version, so always replace them.
+- Leave *BETA* unticked and the license, support and agreement fields as they are, then **Make public**.
+
+Atlassian reviews the version before it goes live.
+
+### 6. Update the Cloud Migration Assistant ranges (after approval)
+Only for apps with a cloud migration path. Wait until the new versions are approved and public. The commands below are for zsh, the default macOS shell.
+
+Store an Atlassian API token from <https://id.atlassian.com/manage-profile/security/api-tokens> (input is hidden). A `401 "scope does not match"` means the token lacks Marketplace access, so create a new one.
+
+```bash
+read -s "TOKEN?Atlassian API token: "; echo
+```
+```bash
+AUTH=$(printf '%s:%s' "you@example.com" "$TOKEN" | base64 | tr -d '\n')
+```
+
+Set the product ID from the app's README, then read the current ranges:
+```bash
+PRODUCT_ID=<product-id-from-the-app-readme>
+```
+```bash
+curl -s "https://api.atlassian.com/marketplace/rest/3/cloud-migration-compatibility/products/$PRODUCT_ID" -H "Authorization: Basic $AUTH" | python3 -m json.tool
+```
+
+`replace` overwrites the whole list, so send **every** existing range and move each line's `end` to the new version:
+```bash
+curl -s -X PATCH "https://api.atlassian.com/marketplace/rest/3/cloud-migration-compatibility/products/$PRODUCT_ID" \
+  -H "Authorization: Basic $AUTH" \
+  -H "Content-Type: application/json-patch+json" \
+  --data '[{"op":"replace","path":"/cloudMigrationAssistantCompatibilityRanges","value":[
+    {"start":"2.0.4","end":"2.0.8"},
+    {"start":"3.0.4","end":"3.0.7"}
+  ]}]' | python3 -m json.tool
+```
+
+Run the GET again to confirm, then clear the token:
+```bash
+unset TOKEN AUTH
+```
