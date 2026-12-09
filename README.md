@@ -25,6 +25,11 @@ gh release create 3.0.7 --target release/3.x --title 3.0.7 --generate-notes --no
 The tag prefix picks the job in the app's `.github/workflows/release.yml`, which builds with the right JDK and attaches the jar to the release. `--notes-start-tag` is the previous release on the same line. The release notes list every PR merged into that branch since then, so they can differ between branches even when the fix is the same.
 
 ### 4. Download the jars
+`gh release create` doesn't wait for the build. Check the jar is attached first (this prints the jar's file name once it's there):
+```bash
+gh release view 3.0.7 --json assets -q '.assets[].name'
+```
+If nothing is printed, the build is still running or has failed. Check it with `gh run list --workflow release.yml`. Then download:
 ```bash
 gh release download 3.0.7 --pattern '*.jar' --dir ~/Downloads
 ```
@@ -34,7 +39,7 @@ gh release download 3.0.7 --pattern '*.jar' --dir ~/Downloads
 
 - **Hosting:** Data Center only. Delete the *Server* row if it appears: Atlassian Server products reached end of support on 15 Feb 2024.
 - **Compatibility:** copy it from the previous version *on the same line*. The form pre-fills it from the latest version, which is often a different line.
-- **Build number:** any number not used by another version of the app.
+- **Build number:** must be higher than the previous version on the same line, because the Marketplace orders versions by build number, not version number. The easiest option is a number higher than any existing version.
 - **Technical review work item key:** keep the pre-filled `DCHELP-…` key.
 - **Release summary (80 chars) and notes (1000 chars):** the form copies them from the latest version, so always replace them.
 - Leave *BETA* unticked and the license, support and agreement fields as they are, then **Make public**.
